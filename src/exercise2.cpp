@@ -24,13 +24,15 @@ using Taxon = uint32_t; // Index into the database's compact taxonomy. Zero mean
 constexpr std::string_view databaseMagic = "TAXAMAPPER2";
 constexpr size_t shardCount = 256;
 constexpr unsigned defaultThreads = 4;
+constexpr Taxid rootTaxid = 1;
+constexpr Taxid humanTaxid = 9606;
 
 struct Options {
     fs::path db, inputs, accessionMap, nodes, names, read, out;
     unsigned threads = defaultThreads;
-    unsigned k = 31;
-    unsigned sampleBits = 3;
-    unsigned minHits = 2;
+    unsigned k = 19;
+    unsigned sampleBits = 2;
+    unsigned minHits = 1;
 };
 
 void usage(std::ostream& out, std::string_view command) {
@@ -42,14 +44,14 @@ void usage(std::ostream& out, std::string_view command) {
             << "  --accession2taxid MAP   Versioned accession to taxid TSV\n"
             << "  --nodes NODES           NCBI nodes.dmp\n"
             << "  --names NAMES           NCBI names.dmp\n"
-            << "  --k K                   K-mer length (1–32, default 31)\n"
-            << "  --sample-bits BITS      Keep hashes with BITS zero low bits (0–12, default 3)\n";
+            << "  --k K                   K-mer length (1–32, default 19)\n"
+            << "  --sample-bits BITS      Keep hashes with BITS zero low bits (0–12, default 2)\n";
     } else if (command == "classify") {
         out << "Usage: run classify --db DB --read1 READ1 --out OUTPUT [--threads THREADS] [--min-hits COUNT]\n"
             << "  -d, --db DB             Database created by build\n"
             << "  -1, --read1 READ1       FASTQ file, optionally gzip-compressed\n"
             << "  --out OUTPUT            Taxid assignment TSV\n"
-            << "  --min-hits COUNT        Minimum distinct indexed k-mers (default 2)\n";
+            << "  --min-hits COUNT        Minimum distinct indexed k-mers (default 1)\n";
     } else {
         out << "Usage: run {build|classify} [--help]\n";
         return;
@@ -553,10 +555,11 @@ Taxid assignRead(const Database& db, const Read& read, unsigned minHits) {
         const Taxon taxon = db.lookup(key);
         if (taxon && matched.insert(key).second) ++votes[taxon];
     });
-    if (matched.size() < minHits) return 0;
+    if (matched.size() < minHits) return rootTaxid;
 
     Taxon best = 0;
     unsigned bestScore = 0;
+    bool humanTiedForBest = false;
     for (const auto& [taxon, count] : votes) {
         // A candidate can draw evidence from every hit on its lineage.
         unsigned score = count;
@@ -564,14 +567,18 @@ Taxid assignRead(const Database& db, const Read& read, unsigned minHits) {
             ancestor = db.nodes[ancestor].parent;
             if (const auto found = votes.find(ancestor); found != votes.end()) score += found->second;
         }
+        const bool isHuman = db.nodes[taxon].taxid == humanTaxid;
         if (score > bestScore) {
             bestScore = score;
             best = taxon;
+            humanTiedForBest = isHuman;
         } else if (score == bestScore) {
             best = lca(db.nodes, best, taxon);
+            humanTiedForBest |= isHuman;
         }
     }
-    return db.nodes[best].taxid;
+    const Taxid assignment = db.nodes[best].taxid;
+    return assignment == rootTaxid && humanTiedForBest ? humanTaxid : assignment;
 }
 
 void classify(const Options& opts) {

@@ -19,14 +19,15 @@ accepts `names.dmp` as required by Exercise 2. Assignments use numeric taxids.
 
 Classify reads each FASTQ record independently. It counts distinct indexed
 k-mers and scores each candidate by the votes along its lineage. Tied
-candidates are reported at their lowest common ancestor. A read with too few
-matches is reported as taxid `0`. The output keeps the input read ID, including
-any mate suffix.
+candidates are reported at their lowest common ancestor. If that ancestor is
+root and human is among the tied candidates, the assignment is human. A read
+with too few matches is reported as root (taxid `1`). The output keeps the
+input read ID, including any mate suffix.
 
-Both subcommands accept `-j` or `--threads`. Build defaults to 31-base k-mers
-and retains about one in eight distinct keys. Use `--k` to adjust the length
+Both subcommands accept `-j` or `--threads`. Build defaults to 19-base k-mers
+and retains about one in four distinct keys. Use `--k` to adjust the length
 and `--sample-bits 0` to keep every key in small databases. Classify defaults
-to `--min-hits 2`. Use `--help` for the complete options.
+to `--min-hits 1`. Use `--help` for the complete options.
 
 The original Exercise 1 source and the legacy `classify` and `tiebreak`
 targets are still available.
